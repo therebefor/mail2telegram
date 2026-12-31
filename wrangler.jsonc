@@ -1,0 +1,70 @@
+// Public worker configuration for mail2telegram.
+//
+// Deploys run through `cf`: cloudflare.config.ts derives its settings from this file
+// (see scripts/deploy-config.mjs), which stays here because the Deploy to Cloudflare
+// button provisions D1 / R2 from it.
+//
+// This file is tracked in git and intentionally contains no secrets and no real
+// resource ids, so every deployment can use the same copy:
+//   - Runtime variables (TELEGRAM_ID, TELEGRAM_TOKEN) are configured
+//     under Workers & Pages → your worker → Settings → Variables and Secrets.
+//     Add them as secrets: `cf` deletes plain-text ones on deploy. DOMAIN is
+//     optional: when unset, /init discovers the worker host and stores it
+//     in D1.
+//   - D1 / R2 use provisionable placeholders, so a Deploy to Cloudflare button
+//     creates the resources and writes the real ids back. Every other deploy
+//     passes DEPLOY_* variables (build variables, or a gitignored `.env`)
+//     instead of editing this file.
+// Local development values (TELEGRAM_TOKEN, RESEND_API_KEY, …) go in the
+// gitignored `.dev.vars`.
+{
+    "$schema": "./node_modules/wrangler/config-schema.json",
+    "name": "mail2telegram",
+    "main": "packages/server/src/index.ts",
+    // From this date Workers enables nodejs_compat and nodejs_compat_v2 by
+    // default, so no compatibility_flags are needed — adding them would be
+    // redundant and is discouraged by Cloudflare.
+    "compatibility_date": "2026-08-04",
+    // Only honored by `wrangler`, e.g. `wrangler versions upload` on preview branches;
+    // `cf` has no equivalent.
+    "keep_vars": true,
+    // Daily cron that deletes mail older than the auto cleanup retention
+    // (Settings → Mail Handling → Auto Cleanup, 0 disables it).
+    "triggers": {
+        "crons": ["0 3 * * *"]
+    },
+    // The frontend SPA, where `pnpm build` leaves it. Only `wrangler` reads this path.
+    // API and webhook routes are handled by the Worker first.
+    "assets": {
+        "directory": "./.cloudflare/output/v1/workers/default/assets",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": [
+            "/api/*",
+            "/init",
+            "/email/*",
+            "/telegram/*"
+        ]
+    },
+    // Provisionable defaults: an empty D1 id means "create this database", and
+    // the concrete bucket name is what a Deploy to Cloudflare button creates
+    // and binds. DEPLOY_* variables override them; otherwise the ids the button
+    // wrote back are used.
+    // Migrations are read from packages/server/migrations.
+    "d1_databases": [
+        {
+            "binding": "DB",
+            "database_name": "mail2telegram",
+            "database_id": "f9c831a6-2542-4a3d-a613-6a9b6fcc083a",
+            "migrations_dir": "packages/server/migrations"
+        }
+    ],
+    "r2_buckets": [
+        {
+            "binding": "BUCKET",
+            "bucket_name": "mail2telegram","preview_bucket_name": "mail2telegram"
+        }
+    ],
+    "ai": {
+        "binding": "AI"
+    }
+}
